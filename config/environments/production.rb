@@ -18,8 +18,9 @@ Rails.application.configure do
   # Enable serving of images, stylesheets, and JavaScripts from an asset server.
   # config.asset_host = "http://assets.example.com"
 
-  # Store uploaded files on Amazon S3 (see config/storage.yml for options).
-  config.active_storage.service = :amazon
+  # Onde guardar os arquivos enviados (ver config/storage.yml).
+  # "amazon" = S3 (deploy com Kamal); "local" = disco do servidor (deploy com Docker Compose).
+  config.active_storage.service = ENV.fetch("ACTIVE_STORAGE_SERVICE", "amazon").to_sym
 
   # Assume all access to the app is happening through a SSL-terminating reverse proxy (kamal-proxy).
   config.assume_ssl = true

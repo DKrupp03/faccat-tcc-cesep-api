@@ -47,7 +47,7 @@ TABLES = %w[
   profiles
 ].freeze
 
-puts "[1/4] Backup do banco para o S3 (ponto de restauração)..."
+puts "[1/4] Backup do banco (ponto de restauração)..."
 DatabaseBackupJob.perform_now
 
 # purge apaga o arquivo no S3 junto com o registro. Feito pelo ORM (e não só no
@@ -55,7 +55,7 @@ DatabaseBackupJob.perform_now
 # Atenção: o S3 não participa da transação abaixo. Se o passo 4 falhar e o banco
 # voltar, os registros de blob reaparecem apontando para arquivos já apagados —
 # basta rodar de novo, que a limpeza recomeça do zero.
-puts "[2/4] Purgando anexos e arquivos do S3..."
+puts "[2/4] Purgando anexos e arquivos..."
 ActiveStorage::Attachment.find_each(&:purge)
 ActiveStorage::Blob.find_each(&:purge)
 

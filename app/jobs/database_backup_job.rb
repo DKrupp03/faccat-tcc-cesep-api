@@ -1,38 +1,65 @@
 require "open3"
 require "zlib"
 
-# Faz o backup do banco de dados (pg_dump), comprime em .gz e envia para o Amazon S3.
+# Faz o backup do banco de dados (pg_dump) e comprime em .gz.
 # Roda automaticamente todo dia via Solid Queue (ver config/recurring.yml).
-# Os backups ficam no MESMO bucket dos uploads, sob o prefixo "backups/".
-# A retenção (apagar backups antigos) é feita por uma regra de Lifecycle do S3 (ver o plano, Parte 4).
+#
+# Dois destinos possíveis, escolhidos por variável de ambiente:
+# - BACKUP_DIR definido: grava o .gz nessa pasta do servidor (deploy com Docker Compose)
+#   e apaga os backups com mais de BACKUP_RETENTION_DAYS dias (padrão 14).
+# - Senão, AWS_S3_BUCKET: envia para o S3, sob o prefixo "backups/" (deploy com Kamal).
+#   Lá a retenção é feita por uma regra de Lifecycle do bucket.
 class DatabaseBackupJob < ApplicationJob
   queue_as :default
 
   def perform
+    backup_dir = ENV["BACKUP_DIR"].to_s
     bucket = ENV["AWS_S3_BUCKET"].to_s
-    if bucket.empty?
-      Rails.logger.error("[db-backup] AWS_S3_BUCKET não definido — backup abortado")
+    if backup_dir.empty? && bucket.empty?
+      Rails.logger.error("[db-backup] nem BACKUP_DIR nem AWS_S3_BUCKET definidos — backup abortado")
       return
     end
 
     db = ActiveRecord::Base.connection_db_config.configuration_hash
     timestamp = Time.now.utc.strftime("%Y%m%d-%H%M%S")
-    key = "backups/#{db[:database]}/#{timestamp}.sql.gz"
 
     raw = Rails.root.join("tmp", "db-backup-#{timestamp}.sql")
     gz  = Rails.root.join("tmp", "db-backup-#{timestamp}.sql.gz")
 
     dump_database(db, raw)
     compress(raw, gz)
-    upload(bucket, key, gz)
 
-    Rails.logger.info("[db-backup] backup enviado: s3://#{bucket}/#{key} (#{File.size(gz)} bytes)")
+    if backup_dir.present?
+      dest = save_locally(backup_dir, db[:database], timestamp, gz)
+      Rails.logger.info("[db-backup] backup salvo: #{dest} (#{File.size(dest)} bytes)")
+    else
+      key = "backups/#{db[:database]}/#{timestamp}.sql.gz"
+      upload(bucket, key, gz)
+      Rails.logger.info("[db-backup] backup enviado: s3://#{bucket}/#{key} (#{File.size(gz)} bytes)")
+    end
   ensure
     File.delete(raw) if raw && File.exist?(raw)
     File.delete(gz)  if gz  && File.exist?(gz)
   end
 
   private
+
+  # Copia o .gz para BACKUP_DIR e remove os backups mais antigos que a retenção.
+  def save_locally(dir, database, timestamp, gz_path)
+    FileUtils.mkdir_p(dir)
+    dest = File.join(dir, "#{database}-#{timestamp}.sql.gz")
+    FileUtils.cp(gz_path, dest)
+
+    retention_days = ENV.fetch("BACKUP_RETENTION_DAYS", 14).to_i
+    if retention_days.positive?
+      limit = Time.now - retention_days * 86_400
+      Dir.glob(File.join(dir, "#{database}-*.sql.gz")).each do |file|
+        File.delete(file) if File.mtime(file) < limit
+      end
+    end
+
+    dest
+  end
 
   # Gera o dump SQL com pg_dump gravando direto num arquivo (sem pipe, evita travamento).
   # A senha vai pela variável PGPASSWORD; a saída de erro segue para os logs do container.

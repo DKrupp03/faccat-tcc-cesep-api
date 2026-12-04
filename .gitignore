@@ -35,3 +35,6 @@
 # Ignore local deploy secrets (valores reais dos segredos usados pelo Kamal).
 /.kamal/deploy.env
 
+
+# Modelo das variáveis do deploy com Docker Compose (o arquivo real fica fora do git).
+!/.env.production.example

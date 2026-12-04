@@ -1,0 +1,69 @@
+# Deploy de produção com Docker Compose (servidor da FACCAT).
+#
+# Sobe três containers:
+#   db  -> PostgreSQL (dados no volume "db_data", sem porta exposta para fora)
+#   api -> Rails (Dockerfile de produção), arquivos enviados no volume "storage"
+#   web -> nginx com o front buildado; repassa /api/* e /rails/* para a API.
+#          É o ÚNICO container com porta publicada (APP_PORT).
+#
+# Uso (na pasta da API, com o repositório do front ao lado em FRONT_PATH):
+#   cp .env.production.example .env.production   # e preencha os valores
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+
+name: cesep
+
+services:
+  db:
+    image: postgres:15
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tcc_cesep1
+      POSTGRES_DB: tcc_cesep1_production
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?defina DB_PASSWORD no .env.production}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tcc_cesep1 -d tcc_cesep1_production"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      DB_HOST: db
+      TCC_CESEP1_DATABASE_PASSWORD: ${DB_PASSWORD}
+      APP_HOST: ${DOMAIN:?defina DOMAIN no .env.production}
+      FRONTEND_URL: https://${DOMAIN}
+      ACTIVE_STORAGE_SERVICE: local
+      BACKUP_DIR: /rails/storage/backups
+      SOLID_QUEUE_IN_PUMA: "true"
+    volumes:
+      - storage:/rails/storage
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost/up"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      # Na 1ª subida o db:prepare cria os 4 bancos e roda as migrações.
+      start_period: 180s
+
+  web:
+    build: ${FRONT_PATH:-../faccat-tcc-cesep-front}
+    restart: unless-stopped
+    environment:
+      PUBLIC_HOST: ${DOMAIN}
+    ports:
+      - "${APP_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  db_data:
+  storage:

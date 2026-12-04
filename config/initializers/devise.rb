@@ -329,3 +329,16 @@ Devise.setup do |config|
     jwt.expiration_time = 1.day.to_i
   end
 end
+
+# O devise-jwt acrescenta sozinho "POST /signup" às dispatch_requests (o User é
+# :registerable), e a estratégia JWT do warden IGNORA o token nas rotas de
+# dispatch. Com isso o current_user era sempre nil no /signup e o cadastro de
+# terapeuta pelo painel descartava os campos exclusivos do admin (admin, active,
+# supervisor_id, default_value...). O cadastro aqui nunca abre sessão (ver
+# RegistrationsController#sign_up), então o /signup não precisa emitir token.
+# Roda depois do after_initialize do devise-jwt, que é registrado antes.
+Rails.application.config.after_initialize do
+  Warden::JWTAuth.config.dispatch_requests.reject! do |_method, path|
+    path.source.include?("/signup")
+  end
+end

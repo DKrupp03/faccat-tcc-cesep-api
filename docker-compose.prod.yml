@@ -4,7 +4,7 @@
 #   db  -> PostgreSQL (dados no volume "db_data", sem porta exposta para fora)
 #   api -> Rails (Dockerfile de produção), arquivos enviados no volume "storage"
 #   web -> nginx com o front buildado; repassa /api/* e /rails/* para a API.
-#          É o ÚNICO container com porta publicada (APP_PORT).
+#          É o ÚNICO container com porta publicada (APP_PORT, só em 127.0.0.1).
 #
 # Uso (na pasta da API, com o repositório do front ao lado em FRONT_PATH):
 #   cp .env.production.example .env.production   # e preencha os valores
@@ -58,8 +58,10 @@ services:
     restart: unless-stopped
     environment:
       PUBLIC_HOST: ${DOMAIN}
+    # Só aceita conexões do próprio servidor: o Apache (httpd) da faculdade
+    # termina o HTTPS de cesep.faccat.br e faz proxy para 127.0.0.1:APP_PORT.
     ports:
-      - "${APP_PORT:-8080}:80"
+      - "127.0.0.1:${APP_PORT:-8080}:80"
     depends_on:
       api:
         condition: service_healthy
